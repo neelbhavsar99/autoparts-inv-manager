@@ -2,18 +2,18 @@
 Customers CRUD API endpoints
 """
 from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
+from auth import token_required
 from models import get_db, Customer
 
 customers_bp = Blueprint('customers', __name__)
 
 @customers_bp.route('', methods=['GET'])
-@login_required
-def list_customers():
+@token_required
+def list_customers(user):
     """List all customers for current user"""
     db = get_db()
     try:
-        customers = db.query(Customer).filter_by(user_id=current_user.id).order_by(Customer.name).all()
+        customers = db.query(Customer).filter_by(user_id=user.id).order_by(Customer.name).all()
         
         return jsonify([{
             'id': c.id,
@@ -28,13 +28,13 @@ def list_customers():
 
 
 @customers_bp.route('', methods=['POST'])
-@login_required
-def create_customer():
+@token_required
+def create_customer(user):
     """Create new customer"""
     # Security: Check record limit (500 customers max per user)
     db = get_db()
     try:
-        current_count = db.query(Customer).filter_by(user_id=current_user.id).count()
+        current_count = db.query(Customer).filter_by(user_id=user.id).count()
         if current_count >= 500:
             return jsonify({'error': 'Customer limit reached (500 max). Please contact support.'}), 429
     finally:
@@ -49,7 +49,7 @@ def create_customer():
     db = get_db()
     try:
         customer = Customer(
-            user_id=current_user.id,
+            user_id=user.id,
             name=data['name'].strip(),
             address=data.get('address', '').strip(),
             phone=data.get('phone', '').strip(),
@@ -77,8 +77,8 @@ def create_customer():
 
 
 @customers_bp.route('/<int:customer_id>', methods=['PUT'])
-@login_required
-def update_customer(customer_id):
+@token_required
+def update_customer(user, customer_id):
     """Update existing customer"""
     data = request.get_json()
     
@@ -87,7 +87,7 @@ def update_customer(customer_id):
     
     db = get_db()
     try:
-        customer = db.query(Customer).filter_by(id=customer_id, user_id=current_user.id).first()
+        customer = db.query(Customer).filter_by(id=customer_id, user_id=user.id).first()
         
         if not customer:
             return jsonify({'error': 'Customer not found'}), 404
@@ -118,12 +118,12 @@ def update_customer(customer_id):
 
 
 @customers_bp.route('/<int:customer_id>', methods=['DELETE'])
-@login_required
-def delete_customer(customer_id):
+@token_required
+def delete_customer(user, customer_id):
     """Delete customer (only if no invoices)"""
     db = get_db()
     try:
-        customer = db.query(Customer).filter_by(id=customer_id, user_id=current_user.id).first()
+        customer = db.query(Customer).filter_by(id=customer_id, user_id=user.id).first()
         
         if not customer:
             return jsonify({'error': 'Customer not found'}), 404

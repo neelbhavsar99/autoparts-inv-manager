@@ -6,7 +6,7 @@ A lightweight, production-ready invoice management system optimized for resource
 
 - **Frontend**: Vite + React 18 + TypeScript + TailwindCSS
 - **Backend**: Flask 3 + SQLAlchemy + SQLite
-- **Auth**: Flask-Login (session-based)
+- **Auth**: Signed JWT bearer tokens (HS256)
 - **PDF**: ReportLab
 - **Charts**: Chart.js
 
@@ -156,10 +156,22 @@ cd frontend && npm run build
 ## Security Notes
 
 - Passwords hashed with `werkzeug.security` (PBKDF2)
+- API authentication uses signed JWTs. Set `JWT_SECRET_KEY` (preferred) or `SECRET_KEY` in every environment.
+- Production startup fails if neither `JWT_SECRET_KEY` nor `SECRET_KEY` is set. Non-production may use a labeled development fallback.
 - Session cookies with `httpOnly` and `secure` flags (production)
+- `/api/seed-db` and `/api/init-db` require an authenticated admin JWT
+- `/api/db-status` returns only a generic availability status
 - CORS configured for same-origin in production
 - Input validation on both frontend (Zod) and backend (Flask-WTF)
 - SQL injection protection via SQLAlchemy ORM
+
+## Tests
+
+```bash
+# From the repository root
+pip install -r backend/requirements.txt
+pytest
+```
 
 ## Troubleshooting
 

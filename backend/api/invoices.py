@@ -2,7 +2,7 @@
 Invoices API endpoints
 """
 from flask import Blueprint, request, jsonify, send_file
-from flask_login import login_required, current_user
+from auth import token_required
 from datetime import datetime
 from models import get_db, Invoice, InvoiceLineItem, Customer, BusinessInfo
 from services.pdf_service import generate_invoice_pdf
@@ -32,12 +32,12 @@ def generate_invoice_number(db, user_id):
 
 
 @invoices_bp.route('', methods=['GET'])
-@login_required
-def list_invoices():
+@token_required
+def list_invoices(user):
     """List invoices with optional filters"""
     db = get_db()
     try:
-        query = db.query(Invoice).filter_by(user_id=current_user.id)
+        query = db.query(Invoice).filter_by(user_id=user.id)
         
         # Filter by date range
         start_date = request.args.get('start_date')
@@ -84,12 +84,12 @@ def list_invoices():
 
 
 @invoices_bp.route('/<int:invoice_id>', methods=['GET'])
-@login_required
-def get_invoice(invoice_id):
+@token_required
+def get_invoice(user, invoice_id):
     """Get invoice details with line items"""
     db = get_db()
     try:
-        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=current_user.id).first()
+        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=user.id).first()
         
         if not invoice:
             return jsonify({'error': 'Invoice not found'}), 404
@@ -128,12 +128,12 @@ def get_invoice(invoice_id):
 
 
 @invoices_bp.route('', methods=['POST'])
-@login_required
-def create_invoice():
+@token_required
+def create_invoice(user):
     # Security: Check record limit (500 invoices max per user)
     db = get_db()
     try:
-        current_count = db.query(Invoice).filter_by(user_id=current_user.id).count()
+        current_count = db.query(Invoice).filter_by(user_id=user.id).count()
         if current_count >= 500:
             return jsonify({'error': 'Invoice limit reached (500 max). Please contact support.'}), 429
     finally:
@@ -161,7 +161,7 @@ def create_invoice():
     db = get_db()
     try:
         # Verify customer exists and belongs to user
-        customer = db.query(Customer).filter_by(id=data['customer_id'], user_id=current_user.id).first()
+        customer = db.query(Customer).filter_by(id=data['customer_id'], user_id=user.id).first()
         if not customer:
             return jsonify({'error': 'Customer not found'}), 404
         
@@ -172,14 +172,14 @@ def create_invoice():
         total = round(subtotal + tax_amount, 2)
         
         # Generate invoice number
-        invoice_number = generate_invoice_number(db, current_user.id)
+        invoice_number = generate_invoice_number(db, user.id)
         
         # Parse invoice date (default to now)
         invoice_date = datetime.fromisoformat(data['invoice_date']) if data.get('invoice_date') else datetime.utcnow()
         
         # Create invoice
         invoice = Invoice(
-            user_id=current_user.id,
+            user_id=user.id,
             customer_id=data['customer_id'],
             invoice_number=invoice_number,
             date=invoice_date,
@@ -227,14 +227,14 @@ def create_invoice():
 
 
 @invoices_bp.route('/<int:invoice_id>', methods=['PUT'])
-@login_required
-def update_invoice(invoice_id):
+@token_required
+def update_invoice(user, invoice_id):
     """Update invoice (status/notes only for simplicity)"""
     data = request.get_json()
     
     db = get_db()
     try:
-        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=current_user.id).first()
+        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=user.id).first()
         
         if not invoice:
             return jsonify({'error': 'Invoice not found'}), 404
@@ -258,12 +258,12 @@ def update_invoice(invoice_id):
         db.close()
 
 @invoices_bp.route('/<int:invoice_id>', methods=['DELETE'])
-@login_required
-def delete_invoice(invoice_id):
+@token_required
+def delete_invoice(user, invoice_id):
     """Delete invoice and all line items"""
     db = get_db()
     try:
-        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=current_user.id).first()
+        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=user.id).first()
         if not invoice:
             return jsonify({'error': 'Invoice not found'}), 404
         
@@ -278,18 +278,18 @@ def delete_invoice(invoice_id):
 
 
 @invoices_bp.route('/<int:invoice_id>/pdf', methods=['GET'])
-@login_required
-def download_invoice_pdf(invoice_id):
+@token_required
+def download_invoice_pdf(user, invoice_id):
     """Generate and download invoice PDF"""
     db = get_db()
     try:
-        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=current_user.id).first()
+        invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=user.id).first()
         
         if not invoice:
             return jsonify({'error': 'Invoice not found'}), 404
         
         # Get business info
-        business = db.query(BusinessInfo).filter_by(user_id=current_user.id).first()
+        business = db.query(BusinessInfo).filter_by(user_id=user.id).first()
         if not business:
             return jsonify({'error': 'Business info not configured'}), 400
         
