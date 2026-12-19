@@ -10,13 +10,18 @@ interface FetchOptions extends RequestInit {
   body?: any;
 }
 
+function getAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem('token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function fetchAPI<T>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const config: RequestInit = {
     ...options,
-    credentials: 'include', // Include cookies for session
+    credentials: 'include', // Include cookies for session fallback
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : '',
+      ...getAuthHeaders(),
       ...options.headers,
     },
   };
@@ -61,6 +66,11 @@ export const authAPI = {
     fetchAPI<{ message: string; user: any }>('/auth/users', {
       method: 'POST',
       body: userData,
+    }),
+
+  deleteUser: (id: number) =>
+    fetchAPI<{ message: string }>(`/auth/users/${id}`, {
+      method: 'DELETE',
     }),
 };
 
@@ -127,6 +137,7 @@ export const invoicesAPI = {
     // Special handling for PDF download
     return fetch(`${API_BASE}/invoices/${id}/pdf`, {
       credentials: 'include',
+      headers: getAuthHeaders(),
     }).then(async (response) => {
       if (!response.ok) throw new Error('Failed to download PDF');
       const blob = await response.blob();

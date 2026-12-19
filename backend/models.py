@@ -19,12 +19,21 @@ if DATABASE_URL.startswith('postgres://'):
     DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
 
 # Create engine with connection pooling
+_engine_kwargs = {
+    'pool_pre_ping': True,  # Verify connections before using
+    'echo': False,  # Set to True for SQL debugging
+}
+_connect_args = {}
+if DATABASE_URL.startswith('sqlite'):
+    _connect_args['check_same_thread'] = False
+else:
+    _engine_kwargs['pool_size'] = 5
+    _engine_kwargs['max_overflow'] = 10
+
 engine = create_engine(
     DATABASE_URL,
-    pool_size=5,
-    max_overflow=10,
-    pool_pre_ping=True,  # Verify connections before using
-    echo=False  # Set to True for SQL debugging
+    connect_args=_connect_args,
+    **_engine_kwargs
 )
 
 # Create session factory

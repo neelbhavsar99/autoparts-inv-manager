@@ -2,18 +2,18 @@
 Business settings API endpoints
 """
 from flask import Blueprint, request, jsonify
-from flask_login import login_required, current_user
+from auth import token_required
 from models import get_db, BusinessInfo
 
 business_bp = Blueprint('business', __name__)
 
 @business_bp.route('', methods=['GET'])
-@login_required
-def get_business_info():
+@token_required
+def get_business_info(user):
     """Get business settings for current user"""
     db = get_db()
     try:
-        business = db.query(BusinessInfo).filter_by(user_id=current_user.id).first()
+        business = db.query(BusinessInfo).filter_by(user_id=user.id).first()
         
         if not business:
             return jsonify({'error': 'Business info not found'}), 404
@@ -32,8 +32,8 @@ def get_business_info():
 
 
 @business_bp.route('', methods=['PUT', 'POST'])
-@login_required
-def upsert_business_info():
+@token_required
+def upsert_business_info(user):
     """Create or update business settings"""
     data = request.get_json()
     
@@ -43,7 +43,7 @@ def upsert_business_info():
     
     db = get_db()
     try:
-        business = db.query(BusinessInfo).filter_by(user_id=current_user.id).first()
+        business = db.query(BusinessInfo).filter_by(user_id=user.id).first()
         
         if business:
             # Update existing
@@ -56,7 +56,7 @@ def upsert_business_info():
         else:
             # Create new
             business = BusinessInfo(
-                user_id=current_user.id,
+                user_id=user.id,
                 company_name=data['company_name'].strip(),
                 address=data['address'].strip(),
                 phone=data.get('phone', '').strip(),
