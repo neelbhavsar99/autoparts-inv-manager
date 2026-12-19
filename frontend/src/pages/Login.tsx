@@ -3,6 +3,7 @@
  */
 import { useState, FormEvent } from 'react';
 import { authAPI } from '../services/api';
+import { setToken } from '../services/authStorage';
 import { User } from '../types';
 
 interface LoginProps {
@@ -34,7 +35,7 @@ export default function Login({ onLogin }: LoginProps) {
 
     try {
       const response = await authAPI.login(email, password);
-      localStorage.setItem('token', response.token);
+      setToken(response.token);
       onLogin(response.user);
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your credentials.');

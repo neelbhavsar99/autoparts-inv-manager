@@ -3,6 +3,8 @@
  * Handles all HTTP requests to Flask backend
  */
 
+import { getAuthHeaders } from './authStorage';
+
 // Use environment variable or fallback to relative path
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -10,10 +12,7 @@ interface FetchOptions extends RequestInit {
   body?: any;
 }
 
-function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+export { getAuthHeaders };
 
 async function fetchAPI<T>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const config: RequestInit = {

@@ -6,6 +6,13 @@ import { useNavigate } from 'react-router-dom';
 import { customersAPI, invoicesAPI } from '../services/api';
 import { Customer, InvoiceLineItem } from '../types';
 import Toast from '../components/Toast';
+import {
+  calculateSubtotal as sumLineItems,
+  calculateTax,
+  calculateTotal,
+  DEFAULT_TAX_RATE,
+  validateInvoiceDraft,
+} from '../utils/invoiceCalculations';
 
 export default function CreateInvoice() {
   const navigate = useNavigate();
@@ -87,35 +94,29 @@ export default function CreateInvoice() {
     setLineItems(updated);
   };
 
-  const calculateSubtotal = () => {
-    return lineItems.reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
-  };
+  const calculateSubtotal = () => sumLineItems(lineItems);
 
-  const calculateTax = () => {
-    return calculateSubtotal() * 0.13; // 13% Ontario HST
-  };
+  const taxAmount = () => calculateTax(calculateSubtotal(), DEFAULT_TAX_RATE);
 
-  const calculateTotal = () => {
-    return calculateSubtotal() + calculateTax();
-  };
+  const invoiceTotal = () => calculateTotal(calculateSubtotal(), DEFAULT_TAX_RATE);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    // Validation
-    if (!selectedCustomerId) {
-      setToast({ message: 'Please select a customer', type: 'error' });
+    const validationErrors = validateInvoiceDraft({
+      customerId: selectedCustomerId,
+      lineItems,
+      taxRate: DEFAULT_TAX_RATE,
+      invoiceDate,
+      status: 'pending',
+    });
+
+    if (validationErrors.length > 0) {
+      setToast({ message: validationErrors[0].message, type: 'error' });
       return;
     }
 
-    const validItems = lineItems.filter(
-      (item) => item.product_name.trim() && item.quantity > 0 && item.unit_price >= 0
-    );
-
-    if (validItems.length === 0) {
-      setToast({ message: 'Please add at least one valid line item', type: 'error' });
-      return;
-    }
+    const validItems = lineItems;
 
     setLoading(true);
 
@@ -441,11 +442,11 @@ export default function CreateInvoice() {
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">HST (13%):</span>
-                  <span className="font-medium">${calculateTax().toFixed(2)}</span>
+                  <span className="font-medium">${taxAmount().toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-lg font-bold border-t pt-2">
                   <span>Total:</span>
-                  <span className="text-primary-600">${calculateTotal().toFixed(2)}</span>
+                  <span className="text-primary-600">${invoiceTotal().toFixed(2)}</span>
                 </div>
               </div>
             </div>
