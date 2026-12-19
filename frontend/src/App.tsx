@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { api } from './services/api';
+import { clearToken, getToken } from './services/authStorage';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -22,7 +23,7 @@ function App() {
 
   const checkAuth = async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = getToken();
       if (!token) {
         setLoading(false);
         return;
@@ -30,7 +31,7 @@ function App() {
       const response = await api.get('/auth/me');
       setUser(response.user);
     } catch (error) {
-      localStorage.removeItem('token');
+      clearToken();
       console.error('Not authenticated');
     } finally {
       setLoading(false);
@@ -44,10 +45,10 @@ function App() {
   const handleLogout = async () => {
     try {
       await api.post('/auth/logout');
-      localStorage.removeItem('token');
+      clearToken();
       setUser(null);
     } catch (error) {
-      localStorage.removeItem('token');
+      clearToken();
       setUser(null);
       console.error('Logout failed:', error);
     }

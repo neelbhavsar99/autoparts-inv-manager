@@ -6,6 +6,13 @@ from auth import token_required
 from datetime import datetime
 from models import get_db, Invoice, InvoiceLineItem, Customer, BusinessInfo
 from services.pdf_service import generate_invoice_pdf
+from api.invoice_validation import (
+    calculate_invoice_totals,
+    parse_json_object,
+    validate_create_payload,
+    validate_update_payload,
+    validation_error_response,
+)
 import io
 
 invoices_bp = Blueprint('invoices', __name__)
@@ -130,6 +137,7 @@ def get_invoice(user, invoice_id):
 @invoices_bp.route('', methods=['POST'])
 @token_required
 def create_invoice(user):
+    """Create a new invoice after strictly validating the payload."""
     # Security: Check record limit (500 invoices max per user)
     db = get_db()
     try:
@@ -138,90 +146,69 @@ def create_invoice(user):
             return jsonify({'error': 'Invoice limit reached (500 max). Please contact support.'}), 429
     finally:
         db.close()
-    """Create new invoice"""
-    data = request.get_json()
-    
-    # Validation
-    if not data.get('customer_id'):
-        return jsonify({'error': 'Customer is required'}), 400
-    
-    line_items = data.get('line_items', [])
-    if not line_items or len(line_items) == 0:
-        return jsonify({'error': 'At least one line item is required'}), 400
-    
-    # Validate line items
-    for item in line_items:
-        if not item.get('product_name'):
-            return jsonify({'error': 'Product name is required for all line items'}), 400
-        if not item.get('quantity') or item['quantity'] <= 0:
-            return jsonify({'error': 'Quantity must be positive'}), 400
-        if not item.get('unit_price') or item['unit_price'] < 0:
-            return jsonify({'error': 'Unit price must be non-negative'}), 400
-    
+
+    data, error_response = parse_json_object()
+    if error_response:
+        return error_response
+
+    payload, errors = validate_create_payload(data)
+    if errors:
+        return validation_error_response(errors)
+
     db = get_db()
     try:
-        # Verify customer exists and belongs to user
-        customer = db.query(Customer).filter_by(id=data['customer_id'], user_id=user.id).first()
+        # Verify customer exists and belongs to the authenticated user
+        customer = db.query(Customer).filter_by(id=payload['customer_id'], user_id=user.id).first()
         if not customer:
             return jsonify({'error': 'Customer not found'}), 404
-        
-        # Calculate totals
-        subtotal = sum(item['quantity'] * item['unit_price'] for item in line_items)
-        tax_rate = 13.0  # Ontario HST
-        tax_amount = round(subtotal * tax_rate / 100, 2)
-        total = round(subtotal + tax_amount, 2)
-        
-        # Generate invoice number
+
         invoice_number = generate_invoice_number(db, user.id)
-        
-        # Parse invoice date (default to now)
-        invoice_date = datetime.fromisoformat(data['invoice_date']) if data.get('invoice_date') else datetime.utcnow()
-        
-        # Create invoice
+        invoice_date = payload['invoice_date'] or datetime.utcnow()
+
         invoice = Invoice(
             user_id=user.id,
-            customer_id=data['customer_id'],
+            customer_id=payload['customer_id'],
             invoice_number=invoice_number,
             date=invoice_date,
-            subtotal=subtotal,
-            tax_percent=13.0,
-            tax_amount=tax_amount,
-            total=total,
-            status=data.get('status', 'pending'),
-            notes=data.get('notes', '').strip(),
-            reference=data.get('reference', '').strip(),
-            salesperson=data.get('salesperson', '').strip(),
-            payment_terms=data.get('payment_terms', 'COD CASH ONLY')
+            subtotal=payload['subtotal'],
+            tax_percent=payload['tax_rate'],
+            tax_amount=payload['tax_amount'],
+            total=payload['total'],
+            status=payload['status'],
+            notes=payload['notes'],
+            reference=payload['reference'],
+            salesperson=payload['salesperson'],
+            payment_terms=payload['payment_terms']
         )
         db.add(invoice)
-        db.flush()  # Get invoice ID
-        
-        # Create line items
-        for item in line_items:
-            line_total = round(item['quantity'] * item['unit_price'], 2)
-            line_item = InvoiceLineItem(
+        db.flush()
+
+        for item in payload['line_items']:
+            db.add(InvoiceLineItem(
                 invoice_id=invoice.id,
-                description=item['product_name'].strip(),
+                description=item['product_name'],
                 quantity=item['quantity'],
                 unit_price=item['unit_price'],
-                total=line_total
-            )
-            db.add(line_item)
-        
+                total=item['line_total']
+            ))
+
         db.commit()
         db.refresh(invoice)
-        
+
         return jsonify({
             'message': 'Invoice created successfully',
             'data': {
                 'id': invoice.id,
                 'invoice_number': invoice.invoice_number,
+                'subtotal': invoice.subtotal,
+                'tax_rate': invoice.tax_percent,
+                'tax_amount': invoice.tax_amount,
                 'total': invoice.total
             }
         }), 201
-    except Exception as e:
+    except Exception:
         db.rollback()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to create invoice'}), 500
     finally:
         db.close()
 
@@ -229,31 +216,86 @@ def create_invoice(user):
 @invoices_bp.route('/<int:invoice_id>', methods=['PUT'])
 @token_required
 def update_invoice(user, invoice_id):
-    """Update invoice (status/notes only for simplicity)"""
-    data = request.get_json()
-    
+    """Update an invoice after strictly validating any provided fields."""
+    data, error_response = parse_json_object()
+    if error_response:
+        return error_response
+
+    payload, errors = validate_update_payload(data)
+    if errors:
+        return validation_error_response(errors)
+
     db = get_db()
     try:
         invoice = db.query(Invoice).filter_by(id=invoice_id, user_id=user.id).first()
-        
+
         if not invoice:
             return jsonify({'error': 'Invoice not found'}), 404
-        
-        # Update allowed fields
-        if 'status' in data:
-            if data['status'] not in ['paid', 'unpaid']:
-                return jsonify({'error': 'Invalid status'}), 400
-            invoice.status = data['status']
-        
-        if 'notes' in data:
-            invoice.notes = data['notes'].strip()
-        
+
+        if 'customer_id' in payload:
+            customer = db.query(Customer).filter_by(
+                id=payload['customer_id'],
+                user_id=user.id
+            ).first()
+            if not customer:
+                return jsonify({'error': 'Customer not found'}), 404
+            invoice.customer_id = payload['customer_id']
+
+        if 'status' in payload:
+            invoice.status = payload['status']
+
+        if 'notes' in payload:
+            invoice.notes = payload['notes']
+
+        if 'reference' in payload:
+            invoice.reference = payload['reference']
+
+        if 'salesperson' in payload:
+            invoice.salesperson = payload['salesperson']
+
+        if 'payment_terms' in payload:
+            invoice.payment_terms = payload['payment_terms']
+
+        if 'invoice_date' in payload:
+            invoice.date = payload['invoice_date']
+
+        if 'line_items' in payload:
+            for existing_item in list(invoice.items):
+                db.delete(existing_item)
+            db.flush()
+
+            tax_rate = payload.get('tax_rate', invoice.tax_percent if invoice.tax_percent is not None else 13.0)
+            totals = calculate_invoice_totals(payload['line_items'], tax_rate)
+            for item in totals['line_items']:
+                db.add(InvoiceLineItem(
+                    invoice_id=invoice.id,
+                    description=item['product_name'],
+                    quantity=item['quantity'],
+                    unit_price=item['unit_price'],
+                    total=item['line_total']
+                ))
+            invoice.subtotal = totals['subtotal']
+            invoice.tax_percent = totals['tax_rate']
+            invoice.tax_amount = totals['tax_amount']
+            invoice.total = totals['total']
+        elif 'tax_rate' in payload:
+            existing_items = [{
+                'product_name': item.description,
+                'quantity': item.quantity,
+                'unit_price': item.unit_price,
+            } for item in invoice.items]
+            totals = calculate_invoice_totals(existing_items, payload['tax_rate'])
+            invoice.tax_percent = totals['tax_rate']
+            invoice.tax_amount = totals['tax_amount']
+            invoice.total = totals['total']
+            invoice.subtotal = totals['subtotal']
+
         db.commit()
-        
+
         return jsonify({'message': 'Invoice updated successfully'}), 200
-    except Exception as e:
+    except Exception:
         db.rollback()
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to update invoice'}), 500
     finally:
         db.close()
 

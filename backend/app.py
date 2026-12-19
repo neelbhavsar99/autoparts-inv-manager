@@ -126,6 +126,14 @@ def initialize_database(user):
 
 
 # Error handlers
+@app.errorhandler(400)
+def bad_request(error):
+    return jsonify({
+        'error': 'Missing or malformed JSON payload',
+        'errors': [{'field': 'body', 'message': 'Request body must be valid JSON'}],
+    }), 400
+
+
 @app.errorhandler(404)
 def not_found(error):
     return jsonify({'error': 'Not found'}), 404
